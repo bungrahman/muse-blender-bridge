@@ -12,6 +12,12 @@ Bahasa Indonesia: lihat [README.id.md](README.id.md).
 > endorsed by the Blender Foundation. "Muse" is a product of Meta; "Blender"
 > is a trademark of the Blender Foundation.
 
+![MBG truck built through the bridge](examples/mbg-truck-render.png)
+
+*Example: an MBG (Makan Bergizi Gratis) box truck modeled and rendered in a
+user's Blender entirely through this bridge — see
+[`examples/build_mbg_truck.py`](examples/build_mbg_truck.py).*
+
 ## Why another Blender bridge?
 
 Most Blender MCP bridges assume the AI client runs on the **same machine** as

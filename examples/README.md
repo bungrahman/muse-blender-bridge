@@ -26,3 +26,9 @@ python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
 Replace `100.x.x.x` with the Blender machine's Tailscale IP and the render
 path with a path on that machine. The script assigns a `result` dict with
 the object count, which the client prints as JSON.
+
+## Sample renders
+
+![MBG truck render](mbg-truck-render.png)
+
+![MBG truck from four sides](mbg-truck-angles.png)
