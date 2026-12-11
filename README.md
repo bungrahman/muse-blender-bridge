@@ -14,6 +14,8 @@ Bahasa Indonesia: lihat [README.id.md](README.id.md).
 
 ![MBG truck built through the bridge](examples/mbg-truck-render.png)
 
+![The same scene live in Blender, driven through the bridge](examples/blender-screenshot.png)
+
 *Example: an MBG (Makan Bergizi Gratis) box truck modeled and rendered in a
 user's Blender entirely through this bridge — see
 [`examples/build_mbg_truck.py`](examples/build_mbg_truck.py).*
