@@ -1,0 +1,28 @@
+# Keys and secrets — never commit
+*.pem
+*.key
+*private*key*
+MUSE-PUBLIC-KEY.txt
+
+# Python
+__pycache__/
+*.pyc
+
+# Test artifacts and renders
+tests/output/
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.mov
+
+# Blender files
+*.blend
+*.blend1
+*.blend2
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
