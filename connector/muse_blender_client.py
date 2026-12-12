@@ -167,6 +167,48 @@ def build_parser():
     p_save = sub.add_parser("save-copy", help="simpan salinan backup .blend")
     p_save.add_argument("--filepath", help="path tujuan (opsional)")
 
+    p_obj = sub.add_parser("object-info", help="detail satu objek")
+    p_obj.add_argument("--name", required=True)
+
+    p_shot = sub.add_parser(
+        "viewport-screenshot", help="screenshot 3D viewport (GUI saja)"
+    )
+    p_shot.add_argument("--filepath", required=True)
+    p_shot.add_argument("--resolution-x", type=int)
+    p_shot.add_argument("--resolution-y", type=int)
+
+    p_open = sub.add_parser("open-blend", help="buka file .blend lain")
+    p_open.add_argument("--filepath", required=True)
+    p_open.add_argument("--force", action="store_true",
+                        help="tetap buka walau file saat ini dirty")
+    p_open.add_argument("--no-backup", action="store_true",
+                        help="jangan backup file saat ini dulu")
+
+    p_export = sub.add_parser("export-model", help="export glb/gltf/fbx/obj/stl/usd")
+    p_export.add_argument("--filepath", required=True)
+    p_export.add_argument("--format", help="glb|gltf|fbx|obj|stl|usd (default: dari ekstensi)")
+    p_export.add_argument("--selected-only", action="store_true")
+
+    p_undo = sub.add_parser("undo", help="undo di Blender GUI")
+    p_undo.add_argument("--steps", type=int, default=1)
+
+    p_anim = sub.add_parser(
+        "render-animation", help="mulai render animasi async (PNG sequence)"
+    )
+    p_anim.add_argument("--filepath", required=True,
+                        help="pola output, mis. frame_####.png")
+    p_anim.add_argument("--frame-start", type=int)
+    p_anim.add_argument("--frame-end", type=int)
+    p_anim.add_argument("--resolution-x", type=int)
+    p_anim.add_argument("--resolution-y", type=int)
+    p_anim.add_argument("--samples", type=int)
+
+    p_status = sub.add_parser("render-status", help="status job render animasi")
+    p_status.add_argument("--job-id", required=True)
+
+    p_cancel = sub.add_parser("render-cancel", help="cancel job render animasi")
+    p_cancel.add_argument("--job-id", required=True)
+
     return parser
 
 
@@ -204,6 +246,48 @@ def main(argv=None):
     elif args.subcommand == "save-copy":
         command = "save_copy"
         params = {"filepath": args.filepath} if args.filepath else {}
+    elif args.subcommand == "object-info":
+        command, params = "get_object_info", {"name": args.name}
+    elif args.subcommand == "viewport-screenshot":
+        command = "viewport_screenshot"
+        params = {
+            "filepath": args.filepath,
+            "resolution_x": args.resolution_x,
+            "resolution_y": args.resolution_y,
+        }
+        params = {k: v for k, v in params.items() if v is not None}
+    elif args.subcommand == "open-blend":
+        command = "open_blend"
+        params = {
+            "filepath": args.filepath,
+            "force": args.force,
+            "backup_first": not args.no_backup,
+        }
+    elif args.subcommand == "export-model":
+        command = "export_model"
+        params = {
+            "filepath": args.filepath,
+            "format": args.format,
+            "selected_only": args.selected_only,
+        }
+        params = {k: v for k, v in params.items() if v is not None}
+    elif args.subcommand == "undo":
+        command, params = "undo", {"steps": args.steps}
+    elif args.subcommand == "render-animation":
+        command = "render_animation"
+        params = {
+            "filepath": args.filepath,
+            "frame_start": args.frame_start,
+            "frame_end": args.frame_end,
+            "resolution_x": args.resolution_x,
+            "resolution_y": args.resolution_y,
+            "samples": args.samples,
+        }
+        params = {k: v for k, v in params.items() if v is not None}
+    elif args.subcommand == "render-status":
+        command, params = "render_status", {"job_id": args.job_id}
+    elif args.subcommand == "render-cancel":
+        command, params = "render_cancel", {"job_id": args.job_id}
     else:  # pragma: no cover
         raise AssertionError(args.subcommand)
 

@@ -9,6 +9,10 @@ chat.
 > **Disclaimer:** Proyek komunitas pihak ketiga, **bukan** produk resmi
 > Meta dan **bukan** afiliasi/endorsement Blender Foundation.
 
+**Versi saat ini: 1.2.0** — 13 command, termasuk inspeksi objek,
+screenshot viewport, export model, undo, dan render animasi async
+dengan progress + cancel. Lihat [CHANGELOG.md](CHANGELOG.md).
+
 ## Bedanya dari bridge MCP lain
 
 Kebanyakan bridge Blender mengasumsikan AI-nya jalan di komputer yang sama
@@ -114,7 +118,55 @@ python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
 # Simpan backup .blend sebelum edit besar
 python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
   save-copy --filepath /path/di/komputer/blender/backup.blend
+
+# Detail satu objek
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  object-info --name Cube
+
+# Screenshot viewport 3D (Blender GUI saja)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  viewport-screenshot --filepath /path/di/komputer/blender/viewport.png
+
+# Buka .blend lain (menolak kalau file sekarang belum disimpan;
+# backup bertimestamp dulu kecuali --no-backup)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  open-blend --filepath /path/di/komputer/blender/scene.blend
+
+# Export model (glb/gltf/fbx/obj/stl/usd, format dari ekstensi)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  export-model --filepath /path/di/komputer/blender/model.glb
+
+# Undo langkah terakhir (GUI saja)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  undo --steps 1
+
+# Render animasi async (PNG sequence), lalu poll/cancel
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  render-animation --filepath /path/di/komputer/blender/frames/frame_####.png \
+  --frame-start 1 --frame-end 72
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  render-status --job-id <job_id_dari_render_animation>
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  render-cancel --job-id <job_id_dari_render_animation>
 ```
+
+### Daftar command
+
+| Command | Subcommand CLI | Fungsi |
+|---|---|---|
+| `ping` | `ping` | Cek koneksi; versi bridge + Blender dan file aktif |
+| `get_scene_info` | `scene-info` | Nama scene, daftar objek, kamera, ringkasan setting render |
+| `execute_bpy` | `exec` | Jalankan Python (`bpy`) di dalam Blender — inti fleksibilitasnya |
+| `render_still` | `render-still` | Render scene aktif ke PNG |
+| `save_copy` | `save-copy` | Simpan salinan backup `.blend` bertimestamp |
+| `get_object_info` | `object-info` | Detail satu objek: transform, dimensi, parent/children, material, modifier, constraint, visibilitas, jumlah mesh, action animasi |
+| `viewport_screenshot` | `viewport-screenshot` | Tangkap viewport 3D ke PNG (Blender GUI saja) |
+| `open_blend` | `open-blend` | Buka `.blend` lain; menolak saat file sekarang dirty kecuali dipaksa, backup dulu secara default |
+| `export_model` | `export-model` | Export glb/gltf/fbx/obj/stl/usd, bisa objek terpilih saja |
+| `undo` | `undo` | Undo 1–50 langkah (Blender GUI saja) |
+| `render_animation` | `render-animation` | Mulai job render animasi async (PNG sequence); langsung mengembalikan `job_id` |
+| `render_status` | `render-status` | Cek job render: status, frame saat ini/total, persen, output |
+| `render_cancel` | `render-cancel` | Batalkan job render di antara frame |
 
 Catatan: path render/save adalah path **di komputer Blender**. Bridge hanya
 hidup selama Blender terbuka dan status BERJALAN; tutup Blender atau klik
@@ -142,6 +194,40 @@ Lihat [SECURITY.md](SECURITY.md).
 | `timestamp_expired` | Jam agen dan komputer Blender beda lebih dari 5 menit. Nyalakan sinkronisasi waktu otomatis di keduanya. |
 | `nonce_replay` | Permintaan bertanda tangan yang sama terkirim dua kali. Ulangi saja; client normal membuat nonce baru tiap permintaan. |
 | Connection refused / timeout | Bridge belum Start, Blender tertutup, alamat/port salah, atau Tailscale belum nyambung. Cek panel BERJALAN di alamat yang dituju. |
+
+## Batasan yang diketahui
+
+- `viewport_screenshot` dan `undo` butuh Blender GUI; di mode
+  background/headless keduanya mengembalikan error jelas. Belum
+  terverifikasi di Blender GUI Windows (tes headless hanya membuktikan
+  jalur error-nya).
+- `render_animation` outputnya PNG sequence (`frame_####.png`); muxing
+  ke MP4 belum termasuk. Cancel berlaku di antara frame, jadi satu
+  frame yang sangat berat tetap harus selesai dulu. Satu job render
+  dalam satu waktu.
+- Belum ada command transfer file: render, export, dan backup ditulis
+  ke path di komputer Blender; mengambil filenya kembali ke sisi agen
+  urusan kamu sendiri.
+- Command jalan berurutan di main thread Blender; selama satu frame
+  dirender, UI Blender ikut sibuk.
+
+## Tes
+
+```bash
+# Tes end-to-end di Blender headless (27 cek).
+# Arahkan BLENDER_BIN ke binary Blender kamu, atau pastikan
+# `blender` ada di PATH.
+BLENDER_BIN=/path/ke/blender python3 tests/run_test.py
+
+# Tes client proxy CONNECT (tanpa Blender)
+python3 tests/test_proxy_client.py
+```
+
+`tests/run_test.py` saat ini lolos **27/27** di Blender 4.5.9
+headless, termasuk command v1.2 (object info, export model, render
+animasi async sampai done, cancel di tengah job, open-blend
+round-trip) dan penolakan request yang diubah, kunci salah, timestamp
+kedaluwarsa, dan replay.
 
 ## Lisensi
 

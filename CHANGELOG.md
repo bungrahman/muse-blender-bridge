@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.2.0
+
+New commands (add-on + CLI client); the public-key signature security
+model is unchanged. Total commands: 13.
+
+- `get_object_info` — detailed info for one object (transform,
+  dimensions, parent/children, materials, modifiers, constraints,
+  visibility, mesh vertex/polygon counts, animation action); clear
+  error when the object does not exist.
+- `viewport_screenshot` — capture the 3D viewport to PNG. GUI Blender
+  only; background/headless mode returns a clear error.
+- `open_blend` — open another `.blend` file; refuses while the current
+  file is dirty unless `force` is set, and saves a timestamped backup
+  copy first by default (`backup_first`).
+- `export_model` — export glb/gltf/fbx/obj/stl/usd; format inferred
+  from the file extension or given via `format` (a mismatch is
+  rejected); `selected_only` supported.
+- `undo` — undo 1–50 steps. GUI Blender only; headless returns a clear
+  error.
+- `render_animation` / `render_status` / `render_cancel` — asynchronous
+  animation rendering, one frame per timer tick, output as a PNG
+  sequence (`frame_####.png`); progress can be polled, cancel takes
+  effect between frames, and render settings + current frame are
+  restored on done/cancel/error. Video muxing is not included yet.
+
+Tests: `tests/run_test.py` expanded to 27 end-to-end checks in headless
+Blender 4.5.9 — all passing, including a 3-frame `render_animation`
+job run to done, `render_cancel` mid-job, and the `open_blend`
+round-trip. `viewport_screenshot`/`undo` are not yet verified in a
+Windows GUI Blender (tests only prove their headless error path).
+
 ## v1.1.0
 
 - Replaced the shared pairing token with **public-key pairing**: the agent

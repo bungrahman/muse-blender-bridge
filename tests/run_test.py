@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Tes end-to-end Muse Blender Bridge v1.1 di Blender VM.
+"""Tes end-to-end Muse Blender Bridge v1.2 di Blender VM.
 
 Menjalankan Blender background + bridge di 127.0.0.1 dengan keypair
 tes sekali pakai (kunci publiknya diberikan ke addon lewat
 environment), lalu menguji: ping bertanda tangan valid, params yang
 diubah setelah ditandatangani ditolak, kunci yang salah ditolak,
 timestamp kedaluwarsa ditolak, nonce replay ditolak, execute_bpy
-bikin kubus, get_scene_info, render_still PNG tidak hitam, save_copy.
+bikin kubus, get_scene_info, render_still PNG tidak hitam, save_copy,
+get_object_info, export_model (glb+obj+stl), viewport_screenshot
+(error jelas di headless), undo (error jelas di headless),
+render_animation async 3 frame sampai done, render_cancel di tengah
+job, dan open_blend round-trip (tolak saat dirty, lalu force).
 
 Artefak ditinggal di tests/output/ untuk inspeksi.
 Keluar dengan kode 0 hanya kalau semua asersi lolos.
@@ -15,6 +19,7 @@ Keluar dengan kode 0 hanya kalau semua asersi lolos.
 import importlib.util
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -45,9 +50,8 @@ def generate_test_keypair(path):
     ).stdout.strip()
     return out.split("=", 1)[1]
 HARNESS = os.path.join(ROOT, "tests", "blender_harness.py")
-BLENDER = os.path.expanduser(
-    "~/workspace/tools/blender/blender-4.5.9-linux-x64/blender"
-)
+# Set BLENDER_BIN to your Blender binary, or have `blender` on PATH.
+BLENDER = os.environ.get("BLENDER_BIN") or shutil.which("blender") or "blender"
 
 RESULTS = []
 
@@ -200,8 +204,10 @@ def main():
             code, payload = run_client(port, test_key, "ping")
             result = payload.get("result", {})
             check(
-                "ping tanda tangan valid OK",
-                code == 0 and payload.get("ok") is True,
+                "ping tanda tangan valid OK (bridge 1.2.0)",
+                code == 0
+                and payload.get("ok") is True
+                and result.get("bridge_version") == "1.2.0",
                 f"blender={result.get('blender_version')} bridge={result.get('bridge_version')}",
             )
 
@@ -302,6 +308,182 @@ def main():
                 "save_copy menghasilkan .blend",
                 code == 0 and payload.get("ok") is True and blend_size > 10000,
                 f"path={blend_path} size={blend_size}",
+            )
+
+            # --- v1.2: get_object_info ---
+            code, payload = run_client(
+                port, test_key, "object-info", "--name", "MuseTestCube"
+            )
+            info = payload.get("result", {})
+            check(
+                "get_object_info detail kubus",
+                code == 0
+                and info.get("type") == "MESH"
+                and info.get("materials") == ["MuseTestOrange"]
+                and info.get("mesh", {}).get("vertices") == 8
+                and info.get("mesh", {}).get("polygons") == 6
+                and abs(info.get("dimensions", [0])[0] - 2.0) < 0.01,
+                f"type={info.get('type')} materials={info.get('materials')} "
+                f"mesh={info.get('mesh')} dims={info.get('dimensions')}",
+            )
+            code, payload = run_client(
+                port, test_key, "object-info", "--name", "ObjekTidakAda"
+            )
+            check(
+                "get_object_info objek hilang = error jelas",
+                code != 0 and "tidak ditemukan" in str(payload.get("error", "")),
+                f"error mengandung 'tidak ditemukan': "
+                f"{'tidak ditemukan' in str(payload.get('error', ''))}",
+            )
+
+            # --- v1.2: export_model ---
+            for fmt in ("glb", "obj", "stl"):
+                export_path = os.path.join(OUTPUT, f"muse-test-cube.{fmt}")
+                code, payload = run_client(
+                    port, test_key, "export-model", "--filepath", export_path
+                )
+                size = os.path.getsize(export_path) if os.path.isfile(export_path) else 0
+                check(
+                    f"export_model {fmt}",
+                    code == 0
+                    and payload.get("result", {}).get("format") == fmt
+                    and size > 100,
+                    f"path={export_path} size={size}",
+                )
+            code, payload = run_client(
+                port, test_key, "export-model",
+                "--filepath", os.path.join(OUTPUT, "salah.glb"),
+                "--format", "obj",
+            )
+            check(
+                "export_model format vs ekstensi mismatch ditolak",
+                code != 0 and "tidak cocok" in str(payload.get("error", "")),
+                f"exit={code}",
+            )
+
+            # --- v1.2: viewport_screenshot & undo di headless ---
+            code, payload = run_client(
+                port, test_key, "viewport-screenshot",
+                "--filepath", os.path.join(OUTPUT, "viewport.png"),
+            )
+            check(
+                "viewport_screenshot headless = error jelas (bukan crash)",
+                code != 0 and "GUI" in str(payload.get("error", "")),
+                f"exit={code}",
+            )
+            code, payload = run_client(port, test_key, "undo", "--steps", "1")
+            undo_error = str(payload.get("error", ""))
+            check(
+                "undo headless = sukses atau error jelas",
+                (code == 0 and payload.get("ok") is True)
+                or "background/headless" in undo_error,
+                f"exit={code} ok={payload.get('ok')}",
+            )
+
+            # --- v1.2: render_animation async sampai done ---
+            def poll_job(job_id, timeout=180):
+                deadline = time.time() + timeout
+                last = {}
+                while time.time() < deadline:
+                    _c, p = run_client(
+                        port, test_key, "render-status", "--job-id", job_id
+                    )
+                    last = p.get("result", {})
+                    if last.get("status") in ("done", "cancelled", "error"):
+                        return last
+                    time.sleep(0.3)
+                return last
+
+            anim_pattern = os.path.join(OUTPUT, "anim", "frame_####.png")
+            code, payload = run_client(
+                port, test_key, "render-animation",
+                "--filepath", anim_pattern,
+                "--frame-start", "1", "--frame-end", "3",
+                "--resolution-x", "160", "--resolution-y", "90",
+                "--samples", "4",
+            )
+            job = payload.get("result", {})
+            check(
+                "render_animation mulai + job_id langsung balik",
+                code == 0 and job.get("status") == "running" and bool(job.get("job_id")),
+                f"job_id={job.get('job_id')} total={job.get('total')}",
+            )
+            final = poll_job(job.get("job_id", ""))
+            outputs_exist = all(
+                os.path.isfile(p) for p in final.get("outputs", [])
+            )
+            check(
+                "render_animation 3 frame done via render_status",
+                final.get("status") == "done"
+                and final.get("frames_done") == 3
+                and final.get("percent") == 100.0
+                and len(final.get("outputs", [])) == 3
+                and outputs_exist,
+                f"status={final.get('status')} done={final.get('frames_done')}/"
+                f"{final.get('total')} outputs={len(final.get('outputs', []))}",
+            )
+            code, payload = run_client(port, test_key, "scene-info")
+            render_info = payload.get("result", {}).get("render", {})
+            check(
+                "setting render pulih setelah render_animation",
+                render_info.get("resolution_x") != 160,
+                f"resolution_x={render_info.get('resolution_x')}",
+            )
+
+            # --- v1.2: render_cancel di tengah job ---
+            code, payload = run_client(
+                port, test_key, "render-animation",
+                "--filepath", os.path.join(OUTPUT, "anim-cancel", "frame_####.png"),
+                "--frame-start", "1", "--frame-end", "40",
+                "--resolution-x", "160", "--resolution-y", "90",
+                "--samples", "4",
+            )
+            cancel_job_id = payload.get("result", {}).get("job_id", "")
+            code, payload = run_client(
+                port, test_key, "render-cancel", "--job-id", cancel_job_id
+            )
+            final = poll_job(cancel_job_id, timeout=120)
+            check(
+                "render_cancel menghentikan job di antara frame",
+                final.get("status") == "cancelled"
+                and final.get("frames_done", 40) < 40,
+                f"status={final.get('status')} done={final.get('frames_done')}/40",
+            )
+
+            # --- v1.2: open_blend round-trip ---
+            code, payload = run_client(
+                port, test_key, "open-blend", "--filepath", blend_path
+            )
+            check(
+                "open_blend ditolak saat file dirty tanpa force",
+                code != 0 and "dirty" in str(payload.get("error", "")),
+                f"exit={code}",
+            )
+            code, payload = run_client(
+                port, test_key, "open-blend",
+                "--filepath", blend_path, "--force",
+            )
+            opened = payload.get("result", {})
+            code2, payload2 = run_client(port, test_key, "scene-info")
+            names2 = [
+                o["name"] for o in payload2.get("result", {}).get("objects", [])
+            ]
+            check(
+                "open_blend force membuka file + scene kembali",
+                code == 0
+                and os.path.abspath(opened.get("filepath", "")) == blend_path
+                and "MuseTestCube" in names2,
+                f"opened={opened.get('filepath')} objects={names2}",
+            )
+            code, payload = run_client(
+                port, test_key, "open-blend",
+                "--filepath", os.path.join(OUTPUT, "tidak-ada.blend"),
+                "--force",
+            )
+            check(
+                "open_blend file tidak ada = error jelas",
+                code != 0 and "tidak ditemukan" in str(payload.get("error", "")),
+                f"exit={code}",
             )
         finally:
             with open(stop_file, "w", encoding="utf-8") as handle:

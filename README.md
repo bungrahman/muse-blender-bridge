@@ -7,6 +7,10 @@ while you prompt from chat.
 
 Bahasa Indonesia: lihat [README.id.md](README.id.md).
 
+**Current version: 1.2.0** — 13 commands, including object inspection,
+viewport screenshots, model export, undo, and asynchronous animation
+rendering with progress and cancel. See [CHANGELOG.md](CHANGELOG.md).
+
 > **Disclaimer:** This is an independent third-party community project. It is
 > **not** an official product of Meta, and it is **not** affiliated with or
 > endorsed by the Blender Foundation. "Muse" is a product of Meta; "Blender"
@@ -60,8 +64,10 @@ MCP. A thin CLI client on the agent side signs and sends commands.
                                             └──────────────────────────────┘
 ```
 
-Commands: `ping`, `get_scene_info`, `execute_bpy`, `render_still`,
-`save_copy`.
+Commands (13): `ping`, `get_scene_info`, `execute_bpy`, `render_still`,
+`save_copy`, `get_object_info`, `viewport_screenshot`, `open_blend`,
+`export_model`, `undo`, `render_animation`, `render_status`,
+`render_cancel`. See the command table under [Usage](#usage).
 
 ## Requirements
 
@@ -182,7 +188,55 @@ python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
 # Save a backup copy of the current .blend before big edits
 python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
   save-copy --filepath /path/on/blender/machine/backup.blend
+
+# Inspect one object in detail
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  object-info --name Cube
+
+# Screenshot the 3D viewport (GUI Blender only)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  viewport-screenshot --filepath /path/on/blender/machine/viewport.png
+
+# Open another .blend (refuses if current file has unsaved changes;
+# saves a timestamped backup first unless --no-backup)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  open-blend --filepath /path/on/blender/machine/scene.blend
+
+# Export the model (glb/gltf/fbx/obj/stl/usd, format from extension)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  export-model --filepath /path/on/blender/machine/model.glb
+
+# Undo the last step in Blender (GUI only)
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  undo --steps 1
+
+# Render an animation asynchronously (PNG sequence), then poll/cancel
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  render-animation --filepath /path/on/blender/machine/frames/frame_####.png \
+  --frame-start 1 --frame-end 72
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  render-status --job-id <job_id_from_render_animation>
+python3 connector/muse_blender_client.py --host 100.x.x.x --port 9927 \
+  render-cancel --job-id <job_id_from_render_animation>
 ```
+
+### Command reference
+
+| Command | CLI subcommand | What it does |
+|---|---|---|
+| `ping` | `ping` | Check connection; returns bridge + Blender version and current file |
+| `get_scene_info` | `scene-info` | Scene name, object list, camera, render settings summary |
+| `execute_bpy` | `exec` | Run Python (`bpy`) inside Blender — the core flexibility |
+| `render_still` | `render-still` | Render the active scene to a PNG |
+| `save_copy` | `save-copy` | Save a timestamped backup copy of the current `.blend` |
+| `get_object_info` | `object-info` | Detailed info for one object: transform, dimensions, parent/children, materials, modifiers, constraints, visibility, mesh counts, animation action |
+| `viewport_screenshot` | `viewport-screenshot` | Capture the 3D viewport to PNG (GUI Blender only) |
+| `open_blend` | `open-blend` | Open another `.blend`; refuses while current file is dirty unless forced, backs up first by default |
+| `export_model` | `export-model` | Export glb/gltf/fbx/obj/stl/usd, optionally selected objects only |
+| `undo` | `undo` | Undo 1–50 steps (GUI Blender only) |
+| `render_animation` | `render-animation` | Start an async animation render job (PNG sequence); returns a `job_id` immediately |
+| `render_status` | `render-status` | Poll a render job: status, current/total frames, percent, outputs |
+| `render_cancel` | `render-cancel` | Cancel a render job between frames |
 
 Notes:
 
@@ -223,15 +277,38 @@ See [SECURITY.md](SECURITY.md) for reporting issues.
 | Connection refused / timeout | Bridge not started, Blender closed, wrong bind address/port, or Tailscale not connected on one side. Check the panel shows BERJALAN with the address you are dialing. |
 | `kunci privat Muse tidak ditemukan` | Client cannot find the private key; pass `--key /path/to/key.pem` or generate one (step 2). |
 
+## Known limitations
+
+- `viewport_screenshot` and `undo` need a GUI Blender; in
+  background/headless mode they return a clear error. They are not yet
+  verified on Windows GUI Blender (headless tests only prove the error
+  path).
+- `render_animation` outputs a PNG sequence (`frame_####.png`); muxing
+  to MP4 is not included yet. Cancel takes effect between frames, so a
+  single very heavy frame still has to finish. One render job at a
+  time.
+- There is no file-transfer command yet: renders, exports, and backups
+  are written to paths on the Blender machine, and getting the files
+  back to the agent side is up to you.
+- Commands run sequentially on Blender's main thread; while a frame is
+  rendering, the Blender UI is busy.
+
 ## Tests
 
 ```bash
-# End-to-end test in a headless Blender (adjust path to your Blender binary)
-python3 tests/run_test.py
+# End-to-end test in a headless Blender (27 checks).
+# Point BLENDER_BIN at your Blender binary, or have `blender` on PATH.
+BLENDER_BIN=/path/to/blender python3 tests/run_test.py
 
 # Proxy CONNECT client test (no Blender needed)
 python3 tests/test_proxy_client.py
 ```
+
+`tests/run_test.py` currently passes **27/27** in headless Blender
+4.5.9, including the v1.2 commands (object info, model export,
+async animation render to done, cancel mid-job, open-blend
+round-trip) and rejection of tampered, wrong-key, expired, and
+replayed requests.
 
 Test artifacts and throwaway test keys are written to `tests/output/`
 (git-ignored).
